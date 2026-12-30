@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -27,7 +28,7 @@ internal sealed class ProxyEngine : IAsyncDisposable
     }
 
     public static async Task<ProxyEngine> StartAsync(
-        string executable, HttpsProfile profile, int localPort, Action<string> report, CancellationToken cancellationToken)
+        string executable, ProxyProfile profile, int localPort, Action<string> report, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(executable))
@@ -141,7 +142,7 @@ internal sealed class ProxyEngine : IAsyncDisposable
         }
     }
 
-    internal static object CreateConfiguration(HttpsProfile profile, int localPort) => new
+    internal static object CreateConfiguration(ProxyProfile profile, int localPort) => new
     {
         log = new { level = "info" },
         dns = new { servers = new[] { new { type = "local", tag = "system" } } },
@@ -149,22 +150,61 @@ internal sealed class ProxyEngine : IAsyncDisposable
         {
             new { type = "mixed", tag = "local-proxy", listen = LocalHost, listen_port = localPort, set_system_proxy = false }
         },
-        outbounds = new[]
-        {
-            new
-            {
-                type = "http",
-                tag = "https-proxy",
-                server = profile.Server,
-                server_port = profile.Port,
-                username = profile.Username,
-                password = profile.Password,
-                domain_resolver = "system",
-                tls = new { enabled = true, insecure = false, server_name = profile.Server }
-            }
-        },
-        route = new { final = "https-proxy" }
+        outbounds = new[] { CreateOutbound(profile) },
+        route = new { final = "selected-proxy" }
     };
+
+    private static Dictionary<string, object> CreateOutbound(ProxyProfile profile)
+    {
+        var outbound = new Dictionary<string, object>
+        {
+            ["type"] = profile.Protocol switch
+            {
+                ProxyProtocol.Socks5 => "socks",
+                ProxyProtocol.Vless => "vless",
+                _ => "http"
+            },
+            ["tag"] = "selected-proxy",
+            ["server"] = profile.Server,
+            ["server_port"] = profile.Port,
+            ["domain_resolver"] = "system"
+        };
+
+        if (profile.Protocol == ProxyProtocol.Vless)
+        {
+            outbound["uuid"] = profile.Secret;
+            outbound["flow"] = profile.Flow;
+            outbound["network"] = "tcp";
+        }
+        else
+        {
+            if (profile.Username.Length > 0)
+            {
+                outbound["username"] = profile.Username;
+                outbound["password"] = profile.Secret;
+            }
+            if (profile.Protocol == ProxyProtocol.Socks5) outbound["version"] = "5";
+        }
+
+        if (profile.Protocol is ProxyProtocol.Https or ProxyProtocol.Vless)
+        {
+            var tls = new Dictionary<string, object>
+            {
+                ["enabled"] = true,
+                ["insecure"] = false,
+                ["server_name"] = profile.ServerName.Length == 0 ? profile.Server : profile.ServerName
+            };
+            if (profile.Fingerprint.Length > 0)
+                tls["utls"] = new { enabled = true, fingerprint = profile.Fingerprint };
+            if (profile.Reality)
+                tls["reality"] = new { enabled = true, public_key = profile.PublicKey, short_id = profile.ShortId };
+            if (profile.Alpn.Length > 0)
+                tls["alpn"] = profile.Alpn.Split(',');
+            outbound["tls"] = tls;
+        }
+
+        return outbound;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -212,17 +252,17 @@ internal sealed class ProxyEngine : IAsyncDisposable
         if (Contains(line, "bind") || Contains(line, "address already in use"))
             return $"Локальный порт {localPort} занят или недоступен.";
         if (Contains(line, "407") || Contains(line, "Proxy Authentication Required"))
-            return "HTTPS-прокси отклонил авторизацию. Проверьте логин и пароль.";
+            return "Сервер отклонил авторизацию. Проверьте данные профиля.";
         if (Contains(line, "certificate") || Contains(line, "tls:"))
-            return "Не удалось проверить TLS-соединение с HTTPS-прокси. Проверьте адрес и сертификат сервера.";
+            return "Ошибка TLS. Проверьте адрес, SNI и сертификат или параметры REALITY.";
         if (Contains(line, "timeout") || Contains(line, "deadline exceeded"))
-            return "Истекло время ожидания ответа от HTTPS-прокси.";
+            return "Истекло время ожидания ответа от сервера.";
         if (Contains(line, "no such host") || Contains(line, "lookup"))
-            return "Не удалось определить адрес HTTPS-прокси.";
+            return "Не удалось определить адрес сервера.";
         if (Contains(line, "connect") || Contains(line, "refused"))
-            return "Не удалось установить соединение через HTTPS-прокси.";
+            return "Не удалось установить соединение через выбранный сервер.";
 
-        return "sing-box сообщил об ошибке. Проверьте профиль и доступность HTTPS-прокси.";
+        return "sing-box сообщил об ошибке. Проверьте профиль и доступность сервера.";
     }
 
     private static bool Contains(string text, string value) =>

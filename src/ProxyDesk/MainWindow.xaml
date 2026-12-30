@@ -4,7 +4,7 @@
         Title="Proxy Desk" Width="560" Height="660" MinWidth="440" MinHeight="460"
         WindowStyle="None" ResizeMode="CanResizeWithGrip" WindowStartupLocation="CenterScreen"
         Background="#EFF3F7" Foreground="#18243A" FontFamily="Segoe UI" FontSize="14"
-        FocusManager.FocusedElement="{Binding ElementName=ServerInput}">
+        FocusManager.FocusedElement="{Binding ElementName=ProfileInput}">
     <Window.Resources>
         <Style TargetType="TextBox">
             <Setter Property="Height" Value="36" />
@@ -83,35 +83,15 @@
                 <Border Background="White" BorderBrush="#D0DBE9" BorderThickness="1" CornerRadius="9"
                         Padding="17" Margin="0,0,0,15">
                     <StackPanel>
-                        <TextBlock Text="HTTPS-профиль" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                        <Grid x:Name="ProfileFields">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="96" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0">
-                                <Label Target="{Binding ElementName=ServerInput}">Сервер</Label>
-                                <TextBox x:Name="ServerInput" MaxLength="253" AutomationProperties.Name="Сервер" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <Label Target="{Binding ElementName=PortInput}">Порт</Label>
-                                <TextBox x:Name="PortInput" Text="443" MaxLength="5" AutomationProperties.Name="Порт" />
-                            </StackPanel>
-                        </Grid>
-                        <Grid x:Name="CredentialFields" Margin="0,11,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0">
-                                <Label Target="{Binding ElementName=UsernameInput}">Логин</Label>
-                                <TextBox x:Name="UsernameInput" MaxLength="256" AutomationProperties.Name="Логин" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <Label Target="{Binding ElementName=PasswordInput}">Пароль</Label>
-                                <PasswordBox x:Name="PasswordInput" MaxLength="1024" AutomationProperties.Name="Пароль" />
-                            </StackPanel>
-                        </Grid>
+                        <Label Target="{Binding ElementName=ProfileInput}" FontSize="17" FontWeight="SemiBold">Профиль</Label>
+                        <ComboBox x:Name="ProfileInput" Height="36" DisplayMemberPath="Label"
+                                  AutomationProperties.Name="Профиль" SelectionChanged="Profile_Changed" />
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button x:Name="AddProfileButton" Content="Добавить" Padding="8,4" Margin="0,0,6,4" Click="AddProfile_Click" />
+                            <Button x:Name="EditProfileButton" Content="Изменить" Padding="8,4" Margin="0,0,6,4" Click="EditProfile_Click" />
+                            <Button x:Name="DuplicateProfileButton" Content="Копировать" Padding="8,4" Margin="0,0,6,4" Click="DuplicateProfile_Click" />
+                            <Button x:Name="DeleteProfileButton" Content="Удалить" Padding="8,4" Margin="0,0,0,4" Click="DeleteProfile_Click" />
+                        </WrapPanel>
                         <Grid Margin="0,11,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="136" />

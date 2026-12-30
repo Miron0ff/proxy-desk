@@ -2,9 +2,11 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -15,6 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly TrayIcons _trayIcons = new();
+    private readonly ProfileStore _store;
     private readonly Forms.NotifyIcon _tray;
     private readonly Forms.ToolStripMenuItem _trayConnect;
     private Task _transition = Task.CompletedTask;
@@ -22,14 +25,33 @@ public partial class MainWindow : Window
     private bool _closing;
     private bool _allowClose;
     private int _attempt;
+    private ProfileSettings _settings = ProfileSettings.Empty();
+    private bool _profilesReady;
+    private bool _refreshingProfiles;
+    private bool _busy;
 
     public ObservableCollection<string> Log { get; } = new();
 
-    public MainWindow()
+    public MainWindow() : this(new ProfileStore())
     {
+    }
+
+    internal MainWindow(ProfileStore store)
+    {
+        _store = store;
         InitializeComponent();
         DataContext = this;
-        LocalPortInput.Text = ProxyEngine.DefaultLocalPort.ToString();
+        try
+        {
+            _settings = _store.Load();
+            _profilesReady = true;
+        }
+        catch (ProxyException error)
+        {
+            AddLog(error.Message);
+        }
+        RefreshProfiles();
+        LocalPortInput.Text = _settings.LocalPort.ToString();
         LocalPortInput.TextChanged += (_, _) => ShowLocalAddress(LocalPortInput.Text);
         ShowLocalAddress(LocalPortInput.Text);
 
@@ -47,6 +69,138 @@ public partial class MainWindow : Window
     }
 
     private void Connect_Click(object sender, RoutedEventArgs e) => TrayToggle();
+
+    private SavedProfile? SelectedProfile => ProfileInput.SelectedItem as SavedProfile;
+
+    private void RefreshProfiles()
+    {
+        _refreshingProfiles = true;
+        ProfileInput.ItemsSource = _settings.Profiles;
+        ProfileInput.SelectedItem = _settings.Profiles.FirstOrDefault(x => x.Profile.Id == _settings.SelectedId);
+        _refreshingProfiles = false;
+    }
+
+    private void StoreSettings(ProfileSettings proposed)
+    {
+        if (proposed == _settings) return;
+        _store.Save(proposed);
+        _settings = proposed;
+    }
+
+    private void AddProfile_Click(object sender, RoutedEventArgs e) => EditProfile(null, duplicate: false);
+    private void EditProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfile is { } saved) EditProfile(saved, duplicate: false);
+    }
+    private void DuplicateProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfile is { } saved) EditProfile(saved, duplicate: true);
+    }
+
+    private void EditProfile(SavedProfile? saved, bool duplicate)
+    {
+        ProxyProfile profile;
+        string? warning = null;
+        if (saved is null)
+        {
+            profile = new ProxyProfile(Guid.NewGuid(), "", ProxyProtocol.Https, "", 443);
+        }
+        else
+        {
+            try { profile = ProfileStore.Unlock(saved); }
+            catch (ProxyException error)
+            {
+                profile = saved.Profile;
+                warning = error.Message;
+            }
+            if (duplicate)
+                profile = profile with { Id = Guid.NewGuid(), Name = profile.Name.Length <= 92 ? profile.Name + " (копия)" : "Копия профиля" };
+        }
+
+        var editor = new ProfileEditorWindow(profile, warning) { Owner = this, Title = saved is null ? "Новый профиль" : "Профиль" };
+        if (editor.ShowDialog() != true || editor.Result is not { } result) return;
+
+        try
+        {
+            var protectedProfile = ProfileStore.Protect(result);
+            var profiles = _settings.Profiles.ToList();
+            var index = profiles.FindIndex(x => x.Profile.Id == result.Id);
+            if (index >= 0) profiles[index] = protectedProfile;
+            else profiles.Add(protectedProfile);
+            StoreSettings(_settings with { Profiles = profiles, SelectedId = result.Id });
+            RefreshProfiles();
+            SetState("Отключено");
+            AddLog("Профиль сохранён.");
+        }
+        catch (ProxyException error)
+        {
+            AddLog(error.Message);
+            MessageBox.Show(this, error.Message, "Профиль", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void DeleteProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfile is not { } saved ||
+            MessageBox.Show(this, $"Удалить профиль «{saved.Profile.Name}»?", "Удаление профиля",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+
+        try
+        {
+            var profiles = _settings.Profiles.Where(x => x.Profile.Id != saved.Profile.Id).ToList();
+            StoreSettings(_settings with { Profiles = profiles, SelectedId = profiles.FirstOrDefault()?.Profile.Id });
+            RefreshProfiles();
+            SetState("Отключено");
+            AddLog("Профиль удалён.");
+        }
+        catch (ProxyException error)
+        {
+            AddLog(error.Message);
+        }
+    }
+
+    private void Profile_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingProfiles || !_profilesReady || _closing || !_transition.IsCompleted || SelectedProfile is not { } saved)
+            return;
+        _transition = SwitchAsync(saved);
+    }
+
+    private async Task SwitchAsync(SavedProfile selected)
+    {
+        var oldSelection = _settings.SelectedId;
+        try
+        {
+            var target = _engine is null ? null : ProfileStore.Unlock(selected).Validate();
+            StoreSettings(_settings with { SelectedId = selected.Profile.Id });
+            if (target is null)
+            {
+                SetState("Отключено");
+                return;
+            }
+
+            await DisconnectAsync(switching: true);
+            if (!_closing)
+                await ConnectAsync(target, _settings.LocalPort);
+        }
+        catch (ProxyException error)
+        {
+            RefreshProfiles();
+            SetState(_engine is null ? "Ошибка профиля" : "Локальный прокси запущен", failed: _engine is null);
+            AddLog(error.Message);
+        }
+        catch (Win32Exception)
+        {
+            try { StoreSettings(_settings with { SelectedId = oldSelection }); }
+            catch (ProxyException error) { AddLog(error.Message); }
+            RefreshProfiles();
+            SetState("Ошибка остановки", failed: true);
+            AddLog("Windows не удалось остановить sing-box. Подключение может продолжать работать с прежним профилем.");
+        }
+        catch (OperationCanceledException) when (_closing)
+        {
+        }
+    }
 
     private void TrayToggle()
     {
@@ -75,24 +229,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        var attempt = ++_attempt;
         try
         {
-            var profile = HttpsProfile.Parse(ServerInput.Text, PortInput.Text, UsernameInput.Text, PasswordInput.Password);
-            var localPort = HttpsProfile.ParsePort(LocalPortInput.Text, "Локальный порт");
-            SetState("Запуск…", busy: true);
-            var executable = Path.Combine(AppContext.BaseDirectory, "sing-box.exe");
-            _engine = await ProxyEngine.StartAsync(executable, profile, localPort, message =>
-            {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    if (!_closing && attempt == _attempt)
-                        AddLog(message);
-                });
-            }, _shutdown.Token);
-            SetState("Локальный прокси запущен");
-            AddLog($"Прокси слушает {ProxyEngine.LocalHost}:{localPort}. Проверьте запрос из тестового приложения.");
-            _ = ObserveExitAsync(_engine);
+            if (SelectedProfile is not { } selected)
+                return;
+            var profile = ProfileStore.Unlock(selected).Validate();
+            var localPort = ProxyProfile.ParsePort(LocalPortInput.Text, "Локальный порт");
+            StoreSettings(_settings with { LocalPort = localPort });
+            LocalPortInput.Text = localPort.ToString();
+            await ConnectAsync(profile, localPort);
         }
         catch (ProxyException error)
         {
@@ -104,23 +249,44 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task DisconnectAsync()
+    private async Task ConnectAsync(ProxyProfile profile, int localPort)
+    {
+        var attempt = ++_attempt;
+        SetState("Запуск…", busy: true);
+        var executable = Path.Combine(AppContext.BaseDirectory, "sing-box.exe");
+        _engine = await ProxyEngine.StartAsync(executable, profile, localPort, message =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!_closing && attempt == _attempt)
+                    AddLog(message);
+            });
+        }, _shutdown.Token);
+        SetState("Локальный прокси запущен");
+        AddLog($"Прокси слушает {ProxyEngine.LocalHost}:{localPort}.");
+        _ = ObserveExitAsync(_engine);
+    }
+
+    private async Task DisconnectAsync(bool switching = false)
     {
         if (_engine is not { } engine)
             return;
 
-        SetState("Остановка…", busy: true);
+        SetState(switching ? "Смена профиля…" : "Остановка…", busy: true);
         ++_attempt;
         await engine.DisposeAsync();
         _engine = null;
-        SetState("Отключено");
-        AddLog("Локальный прокси остановлен.");
+        if (!switching)
+        {
+            SetState("Отключено");
+            AddLog("Локальный прокси остановлен.");
+        }
     }
 
     private async Task ObserveExitAsync(ProxyEngine engine)
     {
         var exitCode = await engine.ExitCode;
-        if (_closing || _engine != engine || !ConnectButton.IsEnabled)
+        if (_closing || _engine != engine || _busy)
             return;
 
         _engine = null;
@@ -132,9 +298,15 @@ public partial class MainWindow : Window
     private void SetState(string status, bool busy = false, bool failed = false)
     {
         StatusText.Text = status;
+        _busy = busy;
         var running = _engine is not null;
-        ProfileFields.IsEnabled = CredentialFields.IsEnabled = LocalPortInput.IsEnabled = !running && !busy && !_closing;
-        ConnectButton.IsEnabled = _trayConnect.Enabled = !busy && !_closing;
+        var changeAllowed = _profilesReady && !busy && !_closing;
+        var editAllowed = changeAllowed && !running;
+        var hasProfile = SelectedProfile is not null;
+        ProfileInput.IsEnabled = changeAllowed && _settings.Profiles.Count > 0;
+        AddProfileButton.IsEnabled = LocalPortInput.IsEnabled = editAllowed;
+        EditProfileButton.IsEnabled = DuplicateProfileButton.IsEnabled = DeleteProfileButton.IsEnabled = editAllowed && hasProfile;
+        ConnectButton.IsEnabled = _trayConnect.Enabled = changeAllowed && (running || hasProfile);
         ConnectButton.Content = _trayConnect.Text = running ? "Отключить" : "Подключить";
         _tray.Text = $"Proxy Desk · {status}";
         _tray.Icon = failed ? _trayIcons.Error : running ? _trayIcons.Running : _trayIcons.Idle;
@@ -188,7 +360,8 @@ public partial class MainWindow : Window
         _closing = true;
         if (_engine is null && !_transition.IsCompleted)
             _shutdown.Cancel();
-        ConnectButton.IsEnabled = _trayConnect.Enabled = HideButton.IsEnabled = false;
+        HideButton.IsEnabled = false;
+        SetState(StatusText.Text, busy: true);
         await Dispatcher.Yield();
 
         try
