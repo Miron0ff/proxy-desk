@@ -1,0 +1,9 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="Proxy Desk — проверка WPF"
+        Width="440" Height="160" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen">
+    <StackPanel Margin="24">
+        <TextBlock Text="Окно WPF запущено" FontSize="22" />
+        <TextBlock Text="{Binding}" Margin="0,8,0,0" />
+    </StackPanel>
+</Window>

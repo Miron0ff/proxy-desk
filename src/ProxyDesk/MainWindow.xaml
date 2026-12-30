@@ -1,0 +1,146 @@
+<Window x:Class="ProxyDesk.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Proxy Desk" Width="560" Height="660" MinWidth="440" MinHeight="460"
+        WindowStyle="None" ResizeMode="CanResizeWithGrip" WindowStartupLocation="CenterScreen"
+        Background="#EFF3F7" Foreground="#18243A" FontFamily="Segoe UI" FontSize="14"
+        FocusManager.FocusedElement="{Binding ElementName=ServerInput}">
+    <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="BorderBrush" Value="#9DAABD" />
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="BorderBrush" Value="#9DAABD" />
+        </Style>
+        <Style TargetType="Label">
+            <Setter Property="Padding" Value="0,0,0,5" />
+            <Setter Property="Foreground" Value="#283B57" />
+        </Style>
+        <Style x:Key="TitleButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#18243A" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="42" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style x:Key="ConnectAction" TargetType="Button">
+            <Setter Property="Background" Value="#2453A1" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#1B4387" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#163369" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="#D8E0EB" />
+                    <Setter Property="Foreground" Value="#344968" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <DockPanel Background="#F8FAFC" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="HideButton" Content="&#xE896;" Style="{StaticResource TitleButton}"
+                        ToolTip="Скрыть в трей" AutomationProperties.Name="Скрыть в трей" Click="Hide_Click" />
+                <Button x:Name="ExitButton" Content="&#xE8BB;" Style="{StaticResource TitleButton}"
+                        ToolTip="Выйти" AutomationProperties.Name="Выйти" Click="Exit_Click" />
+            </StackPanel>
+            <TextBlock Text="Proxy Desk" VerticalAlignment="Center" Margin="22,0" FontWeight="SemiBold" />
+        </DockPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="24,21,24,24">
+                <Border Background="#142740" CornerRadius="9" Padding="17,15" Margin="0,0,0,15">
+                    <StackPanel>
+                        <TextBlock x:Name="StatusText" Text="Отключено" FontSize="23" FontWeight="SemiBold"
+                                   Foreground="#F6FAFF" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="LocalAddressText" Margin="0,5,0,0"
+                                   Foreground="#C5D8F0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Background="White" BorderBrush="#D0DBE9" BorderThickness="1" CornerRadius="9"
+                        Padding="17" Margin="0,0,0,15">
+                    <StackPanel>
+                        <TextBlock Text="HTTPS-профиль" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <Grid x:Name="ProfileFields">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="96" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <Label Target="{Binding ElementName=ServerInput}">Сервер</Label>
+                                <TextBox x:Name="ServerInput" MaxLength="253" AutomationProperties.Name="Сервер" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <Label Target="{Binding ElementName=PortInput}">Порт</Label>
+                                <TextBox x:Name="PortInput" Text="443" MaxLength="5" AutomationProperties.Name="Порт" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="CredentialFields" Margin="0,11,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <Label Target="{Binding ElementName=UsernameInput}">Логин</Label>
+                                <TextBox x:Name="UsernameInput" MaxLength="256" AutomationProperties.Name="Логин" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <Label Target="{Binding ElementName=PasswordInput}">Пароль</Label>
+                                <PasswordBox x:Name="PasswordInput" MaxLength="1024" AutomationProperties.Name="Пароль" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,11,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="136" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <Label Target="{Binding ElementName=LocalPortInput}">Локальный порт</Label>
+                                <TextBox x:Name="LocalPortInput" MaxLength="5" AutomationProperties.Name="Локальный порт" />
+                            </StackPanel>
+                            <Button x:Name="ConnectButton" Grid.Column="1" Content="Подключить" IsDefault="True" Height="36"
+                                    VerticalAlignment="Bottom" Style="{StaticResource ConnectAction}"
+                                    FontWeight="SemiBold" Click="Connect_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Border Background="White" BorderBrush="#D0DBE9" BorderThickness="1" CornerRadius="9" Padding="17">
+                    <StackPanel>
+                        <TextBlock Text="Журнал" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <ListBox x:Name="LogList" ItemsSource="{Binding Log}" Height="92" BorderThickness="0"
+                                 AutomationProperties.Name="Журнал" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="#344968" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
